@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GymSearch</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#12150b;--card:#1e2117;--line:#404535;--text:#eef2e0;--muted:#c2c9b0;--lime:#a3e635}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"IBM Plex Sans Arabic",sans-serif}
+header,footer{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line)}
+footer{border:0;border-top:1px solid var(--line);color:var(--muted)}
+main{max-width:920px;margin:auto;padding:24px 16px;min-height:80vh}h1{text-align:center;font-size:clamp(28px,6vw,44px)}
+button,select,input{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:8px 16px}
+button{cursor:pointer}.on,#go{background:var(--lime);color:#12150b;font-weight:700}
+form{display:flex;gap:8px}input{flex:1;min-width:0;padding:14px 20px}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:16px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0}
+.card:has([open]){border-color:var(--lime)}.top{display:flex;justify-content:space-between;gap:12px}h2{margin:0;font-size:20px}
+.score{color:var(--lime)}p,summary{color:var(--muted)}summary{cursor:pointer}mark{background:none;color:var(--lime);font-weight:700}
+.tag{display:inline-block;background:#2b2f22;border-radius:99px;padding:2px 10px;margin-inline-end:6px;font-size:13px}
+a{color:var(--lime);float:inline-end;text-decoration:none}
+</style></head><body>
+<header><strong>GymSearch</strong><button id="lang">العربية</button></header>
+<main><h1 id="title"></h1>
+<form id="form"><input id="q" dir="auto" placeholder="dumbbell chest exercises / تمارين صدر بالدمبل"><button id="go"></button></form>
+<div class="row"><select id="muscle"></select><select id="equipment"></select>
+<button id="bm25" class="on">BM25</button><button id="tfidf">TF-IDF</button></div>
+<p id="status"></p><div id="list"></div></main>
+<footer id="foot"></footer>
+<script>
+const AR={chest:"صدر",back:"ظهر",shoulders:"أكتاف",biceps:"باي",triceps:"تراي",forearms:"سواعد",abdominals:"بطن",quadriceps:"الفخذ الأمامي",hamstrings:"الفخذ الخلفي",glutes:"المؤخرة",calves:"السمانة",bodyweight:"وزن الجسم",dumbbell:"دمبل",barbell:"بار",kettlebell:"كيتل بل",cable:"كيبل",machine:"جهاز",bench:"بنش"};
+const T={en:{title:"Find the right exercise",go:"Search",muscle:"Muscle",equipment:"Equipment",found:"results",none:"No exercises found. Try “chest with dumbbells” or “legs no machine”.",steps:"Instructions",video:"Watch tutorial on YouTube ↗",foot:"Information Retrieval course project",skip:"Not understood",error:"Search failed. Check that the server is running."},
+ar:{title:"اعثر على التمرين المناسب",go:"بحث",muscle:"العضلة",equipment:"الأداة",found:"نتيجة",none:"لا توجد تمارين. جرّب «صدر بالدمبل» أو «رجل بدون جهاز».",steps:"طريقة الأداء",video:"شاهد الشرح على يوتيوب ↗",foot:"مشروع مقرر استرجاع المعلومات",skip:"كلمات غير مفهومة",error:"فشل البحث. تأكد من تشغيل الخادم."}};
+const $=id=>document.getElementById(id);let lang="en",model="bm25",last=0;
+const esc=s=>s.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+const name=m=>lang=="ar"?AR[m]||m:m;
+function labels(){const t=T[lang];document.documentElement.lang=lang;document.documentElement.dir=lang=="ar"?"rtl":"ltr";
+$("title").textContent=t.title;$("go").textContent=t.go;$("foot").textContent=t.foot;$("lang").textContent=lang=="en"?"العربية":"EN";
+for(const [id,list] of [["muscle","chest back shoulders biceps triceps forearms abdominals quadriceps hamstrings glutes calves"],["equipment","bodyweight dumbbell barbell kettlebell cable machine"]]){
+const old=$(id).value;$(id).innerHTML=`<option value="">${t[id]}</option>`+list.split(" ").map(v=>`<option value="${v}">${name(v)}</option>`).join("");$(id).value=old}}
+function highlight(text){const words=($("q").value.match(/[a-z]{3,}/gi)||[]).filter(w=>!/^(and|the|with|without|not|only)$/i.test(w));
+const safe=esc(text);return words.length?safe.replace(new RegExp(`\\b(${words.join("|")})`,"gi"),"<mark>$1</mark>"):safe}
+async function run(){const id=++last,t=T[lang];if(!$("q").value.trim()&&!$("muscle").value&&!$("equipment").value){$("list").innerHTML=$("status").textContent="";return}
+try{const data=await (await fetch("/api/search?"+new URLSearchParams({q:$("q").value,muscle:$("muscle").value,equipment:$("equipment").value,model}))).json();
+if(id!=last)return;
+$("status").textContent=`${data.results.length} ${t.found} · ${data.ms} ms`+(data.unknown.length?` · ${t.skip}: ${data.unknown.join(" ")}`:"");
+$("list").innerHTML=data.results.map(d=>`<article class="card"><div class="top"><h2 dir="auto">${esc(d.title)}</h2><span class="score">${d.score}</span></div>
+<p dir="ltr">${highlight(d.instructions.slice(0,180))}…</p>${[...d.primary_muscles,...d.equipment].map(x=>`<span class="tag">${esc(name(x))}</span>`).join("")}
+<a href="${d.video}" target="_blank" rel="noopener">${t.video}</a><details><summary>${t.steps}</summary><p dir="ltr">${esc(d.instructions)}</p></details></article>`).join("")||`<p>${t.none}</p>`}
+catch{$("status").textContent=t.error}}
+$("form").onsubmit=e=>{e.preventDefault();run()};$("muscle").onchange=$("equipment").onchange=run;
+$("lang").onclick=()=>{lang=lang=="en"?"ar":"en";labels();run()};
+for(const m of ["bm25","tfidf"])$(m).onclick=()=>{model=m;$("bm25").className=m=="bm25"?"on":"";$("tfidf").className=m=="tfidf"?"on":"";run()};
+labels();
+</script></body></html>
